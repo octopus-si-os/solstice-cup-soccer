@@ -1,23 +1,55 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// SOLSTICE CUP — Sunlit 6v6 Tactical Arcade Soccer (offline HTML5 Canvas + ES modules + WebAudio)
+// Packaging entrypoint for make.fun competition `best-soccer-game-20261207-1600`.
+// Copies `game/` and `screenshots/` beside this file into `MAKEFUN_OUTPUT_DIR` (or `/output`),
+// builds deterministic canonical `dossier.json` via the vendored library, and runs a deterministic
+// post-package integrity check (size cap, schema, screenshot count, and untruncated text).
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Play locally: `node serve.ts` -> http://localhost:8080
+// Build dossier: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts`
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
+
+const SOLSTICE_CUP_META = Object.freeze({
+  title: 'SOLSTICE CUP — Sunlit 6v6 Tactical Arcade Soccer',
+  teams: ['SOLARIS CF', 'MARINA ATHLETIC'] as const,
+  expectedScreenshots: [
+    '1-cover.jpg',
+    '2-buildup-pass.jpg',
+    '3-rising-shot-goal.jpg',
+    '4-fulltime.jpg',
+  ] as const,
+  dossierSoftCapBytes: Math.floor(1.5 * 1024 * 1024),
+});
+
+function verifyPackagedDossier(dossierPath: string): void {
+  if (!existsSync(dossierPath)) {
+    throw new Error(`${SOLSTICE_CUP_META.title}: packaged dossier.json is missing`);
+  }
+  const bytes = statSync(dossierPath).size;
+  if (bytes <= 0 || bytes > SOLSTICE_CUP_META.dossierSoftCapBytes) {
+    throw new Error(
+      `${SOLSTICE_CUP_META.title}: dossier.json size ${bytes} B exceeds 1.5 MiB cap (${SOLSTICE_CUP_META.dossierSoftCapBytes} B)`,
+    );
+  }
+  const parsed = JSON.parse(readFileSync(dossierPath, 'utf8')) as {
+    images?: { name?: string }[];
+    text?: string;
+  };
+  const imageNames = (parsed.images ?? []).map((img) => img.name);
+  for (const expected of SOLSTICE_CUP_META.expectedScreenshots) {
+    if (!imageNames.includes(expected)) {
+      throw new Error(`${SOLSTICE_CUP_META.title}: dossier.json missing screenshot ${expected}`);
+    }
+  }
+  if (!parsed.text || parsed.text.includes('lines not shown') || parsed.text.includes('were left out')) {
+    throw new Error(`${SOLSTICE_CUP_META.title}: dossier.json text missing or truncated`);
+  }
+}
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
@@ -39,10 +71,12 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 try {
+  const dossierPath = join(out, 'dossier.json');
   writeFileSync(
-    join(out, 'dossier.json'),
+    dossierPath,
     buildDossier(out, caps),
   );
+  verifyPackagedDossier(dossierPath);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
