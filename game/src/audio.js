@@ -1,218 +1,106 @@
 export function createMatchAudio() {
-  let ctx = null;
-  let masterGain = null;
-  let ambientGain = null;
-  let ambientFilter = null;
-  let muted = false;
-  let unlocked = false;
+  let ctx = null, master = null, ambGain = null, ambFilter = null, muted = false, unlocked = false;
+  const ready = () => !muted && unlocked && ctx;
 
-  function ensureContext() {
+  function noiseBuf(sec) {
+    const sr = ctx.sampleRate, len = Math.floor(sr * sec), buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last + 0.08 * (Math.random() * 2 - 1)) / 1.08; d[i] = last * 2.6; }
+    return buf;
+  }
+
+  function burstNoise(sec, type, f0, f1, peak, dur) {
+    const now = ctx.currentTime, src = ctx.createBufferSource(), flt = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = noiseBuf(sec); flt.type = type; flt.frequency.setValueAtTime(f0, now);
+    if (f1) flt.frequency.exponentialRampToValueAtTime(f1, now + dur);
+    g.gain.setValueAtTime(peak, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(flt); flt.connect(g); g.connect(master); src.start(now);
+  }
+
+  function ensure() {
     if (ctx) return ctx;
-    const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtor) return null;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
     try {
-      ctx = new AudioCtor();
-      masterGain = ctx.createGain();
-      masterGain.gain.value = muted ? 0 : 0.72;
-      masterGain.connect(ctx.destination);
-      startAmbientBed();
+      ctx = new AC(); master = ctx.createGain(); master.gain.value = muted ? 0 : 0.72; master.connect(ctx.destination);
+      const src = ctx.createBufferSource(); src.buffer = noiseBuf(2.5); src.loop = true;
+      ambFilter = ctx.createBiquadFilter(); ambFilter.type = 'bandpass'; ambFilter.frequency.value = 540; ambFilter.Q.value = 0.75;
+      ambGain = ctx.createGain(); ambGain.gain.value = 0.045;
+      src.connect(ambFilter); ambFilter.connect(ambGain); ambGain.connect(master); src.start();
       unlocked = true;
-    } catch {
-      ctx = null;
-    }
+    } catch { ctx = null; }
     return ctx;
   }
 
-  function createNoiseBuffer(durationSec) {
-    const sampleRate = ctx.sampleRate;
-    const length = Math.floor(sampleRate * durationSec);
-    const buffer = ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < length; i++) {
-      const white = Math.random() * 2 - 1;
-      last = (last + 0.08 * white) / 1.08;
-      data[i] = last * 2.6;
-    }
-    return buffer;
-  }
-
-  function startAmbientBed() {
-    if (!ctx || !masterGain) return;
-    const source = ctx.createBufferSource();
-    source.buffer = createNoiseBuffer(2.5);
-    source.loop = true;
-
-    ambientFilter = ctx.createBiquadFilter();
-    ambientFilter.type = 'bandpass';
-    ambientFilter.frequency.value = 540;
-    ambientFilter.Q.value = 0.75;
-
-    ambientGain = ctx.createGain();
-    ambientGain.gain.value = 0.045;
-
-    source.connect(ambientFilter);
-    ambientFilter.connect(ambientGain);
-    ambientGain.connect(masterGain);
-    source.start();
-  }
-
-  function unlock() {
-    const audio = ensureContext();
-    if (audio && audio.state === 'suspended') {
-      audio.resume().catch(() => {});
-    }
-  }
-
-  function toggleMute() {
-    muted = !muted;
-    if (masterGain && ctx) {
-      masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, ctx.currentTime, 0.03);
-    }
-    return muted;
-  }
+  const unlock = () => { const a = ensure(); if (a && a.state === 'suspended') a.resume().catch(() => {}); };
+  const toggleMute = () => { muted = !muted; if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : 0.72, ctx.currentTime, 0.03); return muted; };
 
   function playKickSound(power = 0.5) {
-    if (muted || !unlocked || !ctx) return;
-    const now = ctx.currentTime;
-    const clamped = Math.max(0.15, Math.min(1, power));
-
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(145 + clamped * 55, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.32 * clamped, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-
-    osc.connect(gain);
-    gain.connect(masterGain);
-    osc.start(now);
-    osc.stop(now + 0.14);
-
-    // Crisp leather boot slap burst
-    const noise = ctx.createBufferSource();
-    noise.buffer = createNoiseBuffer(0.08);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 900 + clamped * 600;
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.16 * clamped, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(masterGain);
-    noise.start(now);
+    if (!ready()) return;
+    const now = ctx.currentTime, c = Math.max(0.15, Math.min(1, power));
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(145 + c * 55, now); osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+    g.gain.setValueAtTime(0.001, now); g.gain.linearRampToValueAtTime(0.32 * c, now + 0.008); g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(g); g.connect(master); osc.start(now); osc.stop(now + 0.14);
+    burstNoise(0.08, 'bandpass', 900 + c * 600, null, 0.16 * c, 0.065);
   }
 
-  function playWhistleBlast(startTime, duration) {
-    const oscA = ctx.createOscillator();
-    const oscB = ctx.createOscillator();
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    const gain = ctx.createGain();
+  function playTackleThump(clean = true) {
+    if (!ready()) return;
+    const now = ctx.currentTime, osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(clean ? 115 : 88, now); osc.frequency.exponentialRampToValueAtTime(34, now + 0.14);
+    g.gain.setValueAtTime(0.28, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(g); g.connect(master); osc.start(now); osc.stop(now + 0.16);
+    burstNoise(0.18, 'bandpass', 620, 240, 0.22, 0.17);
+  }
 
-    oscA.type = 'sine';
-    oscB.type = 'sine';
-    oscA.frequency.setValueAtTime(2680, startTime);
-    oscB.frequency.setValueAtTime(2795, startTime);
-
-    lfo.frequency.value = 34;
-    lfoGain.gain.value = 0.055;
-    lfo.connect(lfoGain);
-    lfoGain.connect(gain.gain);
-
-    gain.gain.setValueAtTime(0.001, startTime);
-    gain.gain.linearRampToValueAtTime(0.14, startTime + 0.02);
-    gain.gain.setValueAtTime(0.13, startTime + Math.max(0.03, duration - 0.04));
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-
-    oscA.connect(gain);
-    oscB.connect(gain);
-    gain.connect(masterGain);
-
-    oscA.start(startTime);
-    oscB.start(startTime);
-    lfo.start(startTime);
-    oscA.stop(startTime + duration + 0.02);
-    oscB.stop(startTime + duration + 0.02);
-    lfo.stop(startTime + duration + 0.02);
+  function blast(t0, dur) {
+    const a = ctx.createOscillator(), b = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = ctx.createGain(), g = ctx.createGain();
+    a.frequency.setValueAtTime(2680, t0); b.frequency.setValueAtTime(2795, t0); lfo.frequency.value = 34; lg.gain.value = 0.055;
+    lfo.connect(lg); lg.connect(g.gain);
+    g.gain.setValueAtTime(0.001, t0); g.gain.linearRampToValueAtTime(0.14, t0 + 0.02);
+    g.gain.setValueAtTime(0.13, t0 + Math.max(0.03, dur - 0.04)); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    a.connect(g); b.connect(g); g.connect(master);
+    a.start(t0); b.start(t0); lfo.start(t0); a.stop(t0 + dur + 0.02); b.stop(t0 + dur + 0.02); lfo.stop(t0 + dur + 0.02);
   }
 
   function playWhistle(kind = 'kickoff') {
-    if (muted || !unlocked || !ctx) return;
-    const now = ctx.currentTime + 0.01;
-    if (kind === 'fulltime') {
-      playWhistleBlast(now, 0.19);
-      playWhistleBlast(now + 0.25, 0.19);
-      playWhistleBlast(now + 0.52, 0.56);
-    } else if (kind === 'goal') {
-      playWhistleBlast(now, 0.44);
-    } else if (kind === 'short') {
-      playWhistleBlast(now, 0.16);
-    } else {
-      playWhistleBlast(now, 0.26);
-    }
+    if (!ready()) return;
+    const t = ctx.currentTime + 0.01;
+    if (kind === 'fulltime') { blast(t, 0.19); blast(t + 0.25, 0.19); blast(t + 0.52, 0.56); }
+    else if (kind === 'foul') { blast(t, 0.15); blast(t + 0.2, 0.34); }
+    else blast(t, kind === 'goal' ? 0.44 : kind === 'short' ? 0.16 : 0.26);
   }
 
   function playPostClang(intensity = 0.7) {
-    if (muted || !unlocked || !ctx) return;
+    if (!ready()) return;
     const now = ctx.currentTime;
-    for (const freq of [430, 920, 1610]) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.11 * intensity, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-      osc.connect(gain);
-      gain.connect(masterGain);
-      osc.start(now);
-      osc.stop(now + 0.34);
+    for (const f of [430, 920, 1610, 2240]) {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.setValueAtTime(f, now);
+      g.gain.setValueAtTime(0.105 * intensity, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.connect(g); g.connect(master); osc.start(now); osc.stop(now + 0.38);
     }
   }
 
-  function playNetSwish(intensity = 0.8) {
-    if (muted || !unlocked || !ctx) return;
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = createNoiseBuffer(0.24);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1600, now);
-    hp.frequency.exponentialRampToValueAtTime(620, now + 0.22);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.18 * intensity, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
-    src.connect(hp);
-    hp.connect(gain);
-    gain.connect(masterGain);
-    src.start(now);
-  }
+  const playNetSwish = (i = 0.8) => { if (ready()) burstNoise(0.24, 'highpass', 1600, 620, 0.18 * i, 0.22); };
 
   function playCrowdReaction(kind = 'goal') {
-    if (muted || !unlocked || !ctx || !ambientGain || !ambientFilter) return;
-    const now = ctx.currentTime;
-    const peak = kind === 'goal' ? 0.34 : 0.26;
-    const hold = kind === 'goal' ? 2.2 : 1.7;
-    ambientGain.gain.cancelScheduledValues(now);
-    ambientGain.gain.setValueAtTime(ambientGain.gain.value, now);
-    ambientGain.gain.linearRampToValueAtTime(peak, now + 0.22);
-    ambientGain.gain.setTargetAtTime(0.05, now + hold, 0.7);
-
-    ambientFilter.frequency.cancelScheduledValues(now);
-    ambientFilter.frequency.setValueAtTime(ambientFilter.frequency.value, now);
-    ambientFilter.frequency.linearRampToValueAtTime(1180, now + 0.28);
-    ambientFilter.frequency.setTargetAtTime(540, now + hold, 0.65);
+    if (!ready() || !ambGain || !ambFilter) return;
+    const now = ctx.currentTime, hold = kind === 'goal' ? 2.2 : kind === 'foul' ? 0.9 : 1.7;
+    ambGain.gain.cancelScheduledValues(now); ambGain.gain.setValueAtTime(ambGain.gain.value, now);
+    ambGain.gain.linearRampToValueAtTime(kind === 'goal' ? 0.34 : kind === 'foul' ? 0.18 : 0.26, now + 0.22);
+    ambGain.gain.setTargetAtTime(0.05, now + hold, 0.7);
+    ambFilter.frequency.cancelScheduledValues(now); ambFilter.frequency.setValueAtTime(ambFilter.frequency.value, now);
+    ambFilter.frequency.linearRampToValueAtTime(kind === 'foul' ? 420 : 1180, now + 0.28);
+    ambFilter.frequency.setTargetAtTime(540, now + hold, 0.65);
   }
 
   function handleMatchEvents(events) {
-    if (!events || events.length === 0) return;
-    for (const ev of events) {
+    for (const ev of events || []) {
       if (ev.type === 'kick') playKickSound(ev.power);
       else if (ev.type === 'bounce') playKickSound(ev.intensity * 0.35);
+      else if (ev.type === 'tackle') playTackleThump(ev.clean !== false);
       else if (ev.type === 'whistle') playWhistle(ev.kind);
       else if (ev.type === 'post') playPostClang(ev.intensity);
       else if (ev.type === 'net') playNetSwish(ev.intensity);
@@ -220,15 +108,5 @@ export function createMatchAudio() {
     }
   }
 
-  return {
-    unlock,
-    toggleMute,
-    isMuted: () => muted,
-    playKickSound,
-    playWhistle,
-    playPostClang,
-    playNetSwish,
-    playCrowdReaction,
-    handleMatchEvents,
-  };
+  return { unlock, toggleMute, isMuted: () => muted, playKickSound, playTackleThump, playWhistle, playPostClang, playNetSwish, playCrowdReaction, handleMatchEvents };
 }

@@ -19,11 +19,18 @@ node serve.ts
 mkdir -p /tmp/soccer-out && MAKEFUN_OUTPUT_DIR=/tmp/soccer-out node main.ts
 ```
 
+## Modes
+
+- **PLAY MATCH (6v6)**: Golden-hour 6v6 match with live tactical formations, radar minimap, sliding tackles, direct free kicks, one-two wall passes, Magnus-spin curling shots, woodwork physics, and dynamic net ripple. Matches level at 90:00 transition automatically into Sudden-Death Penalty Shootout.
+- **PENALTY SHOOTOUT**: Dedicated behind-the-ball shootout mode with corner aiming, oscillating composure/power meter, Magnus curl (`Q`/`E`), player-controlled goalkeeper dives (`A`/`W`/`D`), 5-pip scoreboard, and sudden death.
+
 ## Controls
 
-- **Move**: `WASD` or `Arrow Keys` (or mouse aim)
-- **Pass / Switch**: `Space` / `J` / `Left-Click`
-- **Through Ball / Lob**: `E` / `K` / `Right-Click`
-- **Rising Shot (hold to charge) / Tackle**: `L` / `X`
-- **Sprint (uses stamina)**: `Shift`
-- **Team Press**: `Q`
+- **Move / Aim**: `WASD` or `Arrow Keys` (or mouse pointer)
+- **Pass (on-ball) / Sliding Tackle (off-ball)**: `Space`
+- **Switch Player / Pass**: `J` / `Left-Click` (`Tab` to switch)
+- **One-Two Give-and-Go (on-ball) / Team Press (off-ball)**: `Q` (or `Shift + Space` on-ball)
+- **Through Ball / Lob / Magnus Curl Modifier**: `E` / `K` / `Right-Click`
+- **Rising Shot (hold to charge, steer or hold `E` for curl)**: `L` / `X`
+- **Live Formations**: `[1]` Balanced (`2-2-1`), `[2]` High Press (`1-2-2`), `[3]` Counter (`3-1-1`)
+- **Sprint (uses stamina)**: `Shift` · **Mute SFX**: `M`

@@ -21,7 +21,7 @@ const SOLSTICE_CUP_META = Object.freeze({
     '1-cover.jpg',
     '2-buildup-pass.jpg',
     '3-rising-shot-goal.jpg',
-    '4-fulltime.jpg',
+    '4-shootout.jpg',
   ] as const,
   dossierSoftCapBytes: Math.floor(1.5 * 1024 * 1024),
 });

@@ -2,5 +2,5 @@
   { "name": "1-cover.jpg", "query": "?shot=cover&seed=7" },
   { "name": "2-buildup-pass.jpg", "query": "?shot=buildup&seed=11" },
   { "name": "3-rising-shot-goal.jpg", "query": "?shot=goal&seed=19" },
-  { "name": "4-fulltime.jpg", "query": "?shot=fulltime&seed=23" }
+  { "name": "4-shootout.jpg", "query": "?shot=shootout&seed=23" }
 ]
